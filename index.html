@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#f5b800">
 <title>Bus Report</title>
 <link rel="icon" href="icon-192.png">
@@ -58,6 +59,9 @@
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
   .actions button { flex: 1 1 130px; }
   #status:not(:empty) { background: #fff3c9; border: 1px solid var(--ink); border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; }
+  #status.sent { background: #d9f2dc; font-size: 22px; font-weight: 600; }
+  #status.failed { background: #fbdcd8; font-size: 20px; }
+  #otherWay { margin: 0 0 12px; }
   #studentList button { display: block; width: 100%; text-align: left; margin-top: 6px; border-color: var(--edge); }
 </style>
 </head>
@@ -106,6 +110,7 @@
     <label id="sendToRow">Send to
       <input id="sendTo" type="email" multiple placeholder="Email address (remembered for next time)">
     </label>
+    <p id="pasteNote" class="note">Tap Send and pick your email. This address is copied for you: press and hold the “To” box, then tap Paste.</p>
     <div class="actions">
       <button id="send" class="main">Send</button>
       <button id="edit">Edit</button>
@@ -113,6 +118,7 @@
       <button id="cancel">Cancel</button>
     </div>
     <p id="status" role="status"></p>
+    <button id="otherWay" class="wide" hidden>Send it another way</button>
     <img id="image" alt="The finished bus conduct report">
   </section>
 

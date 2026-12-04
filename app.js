@@ -23,7 +23,35 @@ const saveDraft = () => store("draft", untouched() ? null : draft);
 const SCREENS = { browser: "Bus Report", form: "Bus Report", preview: "Check the report", students: "Students", settings: "Settings" };
 const go = screen => { location.hash = screen; };
 
+// A setup link fills in the settings, e.g. #to=someone@example.com&schools=North Elem,South Middle&driver=Pat&route=5
+// "mail" and "code" make Send email the report by itself, through the script in the bus report Gmail account.
+// Any of them can be left out. They're kept in the link, not in this code, because the code is public.
+// The part of a link after # is never sent to the web server.
+function readSetupLink() {
+  if (!location.hash.includes("=")) return;
+  const link = new URLSearchParams(location.hash.slice(1));
+  const get = key => (link.get(key) || "").trim();
+  history.replaceState(null, "", location.pathname + location.search);
+  const email = get("to");
+  if (email && (!settings.email || email === settings.email || confirm(`Send reports to ${email} from now on?`))) settings.email = email;
+  if (get("schools")) settings.schools = get("schools").split(",").map(n => n.trim()).filter(Boolean);
+  if (get("mail") && get("code") && (!settings.mail || get("mail") === settings.mail || confirm("Change how this phone sends reports?"))) {
+    settings.mail = get("mail");
+    settings.code = get("code");
+  }
+  if (get("driver")) settings.driver = get("driver");
+  if (get("route")) settings.route = get("route");
+  store("settings", settings);
+}
+// The same details again, for handing over to Chrome.
+function setupLink() {
+  const parts = { to: settings.email, schools: (settings.schools || []).join(","), driver: settings.driver, route: settings.route };
+  return Object.entries(parts).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+}
+
 function showScreen() {
+  if (sending) { history.replaceState(null, "", "#preview"); return; } // wait to hear whether it was sent
+  readSetupLink();
   let screen = location.hash.slice(1);
   if (!SCREENS[screen] || screen === "browser") screen = "form";
   if (!settings.driver) screen = "settings";
@@ -49,20 +77,22 @@ const usesShareMenu = () => isPhone() && canSharePicture();
 
 // Some Android browsers can't share pictures. Say so before anything is typed in.
 // The link to Chrome adds "?chrome", so this can't go round in circles.
-const needsChrome = () => isAndroid() && !canSharePicture() && location.search !== "?chrome";
+// Sending through the Gmail script works in any browser.
+const needsChrome = () => !settings.mail && isAndroid() && !canSharePicture() && location.search !== "?chrome";
 
 function fillBrowser() {
   const page = location.host + location.pathname;
-  $("openChrome").href = `intent://${page}?chrome#Intent;scheme=https;package=com.android.chrome;end`;
+  const setup = setupLink();
+  $("openChrome").href = `intent://${page}?chrome${setup && "#" + setup}#Intent;scheme=https;package=com.android.chrome;end`;
   $("address").textContent = page;
 }
 
 // ---------- School pick lists ----------
-// The choices are every school used by a student in the list, plus the one picked now.
+// The choices are the schools from the setup link, any used by a student in the list, and the one picked now.
 const ADD_SCHOOL = "+";
 
 function setSchool(id, value) {
-  const names = [...new Set([...students.map(s => s.school), draft.school, value].filter(Boolean))].sort();
+  const names = [...new Set([...(settings.schools || []), ...students.map(s => s.school), draft.school, value].filter(Boolean))].sort();
   $(id).replaceChildren(new Option("Pick a school", ""), ...names.map(n => new Option(n)), new Option("Add another school…", ADD_SCHOOL));
   $(id).value = $(id).picked = value;
 }
@@ -200,15 +230,19 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 // ---------- Checking and sending ----------
 let picture = null; // the finished report, as a PNG file
 let sent = false;
+let sending = false;
 
 function makePreview() {
   const canvas = document.createElement("canvas");
   drawReport(canvas, { ...draft, name: draft.name.trim(), school: draft.school.trim(), grade: draft.grade.trim(), driver: settings.driver });
   picture = null;
   setSent(false);
-  $("status").textContent = "";
+  setStatus("");
+  $("otherWay").hidden = true;
   $("sendTo").value = settings.email;
-  $("sendToRow").hidden = $("save").hidden = usesShareMenu(); // the phone's share menu does both jobs
+  $("sendToRow").hidden = !!settings.mail;
+  $("save").hidden = !!settings.mail || usesShareMenu(); // the phone's share menu can do that
+  $("pasteNote").hidden = !!settings.mail || !usesShareMenu();
   $("send").disabled = $("save").disabled = true;
   canvas.toBlob(blob => {
     const who = draft.name.trim().replace(/[\\/:*?"<>|]/g, "");
@@ -223,40 +257,101 @@ function setSent(value) {
   $("cancel").textContent = sent ? "Done" : "Cancel";
 }
 
-$("send").onclick = async () => {
-  const phone = usesShareMenu();
-  if (!phone && !$("sendTo").reportValidity()) return;
+function setStatus(text, kind = "") {
+  $("status").textContent = text;
+  $("status").className = kind;
+}
+
+$("send").onclick = () => (settings.mail ? sendByScript() : sendByHand());
+$("otherWay").onclick = () => sendByHand();
+
+// Hands the report to the script in the bus report Gmail account, which emails it.
+async function sendByScript() {
   rememberStudent();
-  if (phone) {
+  const buttons = ["send", "edit", "cancel", "otherWay"];
+  sending = true;
+  buttons.forEach(id => { $(id).disabled = true; });
+  setStatus("Sending… please wait.");
+  let error = "";
+  const giveUp = new AbortController();
+  const timer = setTimeout(() => giveUp.abort(), 60000);
+  try {
+    const image = await new Promise((done, fail) => {
+      const reader = new FileReader();
+      reader.onload = () => done(reader.result.split(",")[1]);
+      reader.onerror = fail;
+      reader.readAsDataURL(picture);
+    });
+    // Sent as plain text because Google's scripts can't answer the extra check browsers make for JSON.
+    const reply = await fetch(`https://script.google.com/macros/s/${encodeURIComponent(settings.mail)}/exec`, {
+      method: "POST",
+      body: JSON.stringify({ code: settings.code, title: picture.name.replace(/\.png$/, ""), driver: settings.driver, route: draft.route, image }),
+      signal: giveUp.signal,
+    });
+    const answer = await reply.json();
+    if (!answer.ok) error = answer.error || "failed";
+  } catch {
+    error = "signal";
+  }
+  clearTimeout(timer);
+  sending = false;
+  buttons.forEach(id => { $(id).disabled = false; });
+
+  if (!error) {
+    setSent(true);
+    $("send").disabled = true;
+    $("otherWay").hidden = true;
+    store("draft", null); // so it isn't waiting to be sent again if the app is closed now
+    setStatus("✓ Sent. Tap Done.", "sent");
+    return;
+  }
+  setStatus(error === "code"
+    ? "Not sent. This phone needs its setup link again. Ask for the link and tap it."
+    : "Not sent. Your report is saved. Check that you have a signal, then tap Send again.", "failed");
+  $("otherWay").hidden = false;
+}
+
+// Uses the phone's share menu, or copies the picture on a computer.
+async function sendByHand() {
+  if (!$("sendTo").reportValidity()) return;
+  rememberStudent();
+  settings.email = $("sendTo").value.trim();
+  store("settings", settings);
+  if (usesShareMenu()) {
+    // A web page can't fill in the address when it shares a picture, so have it ready to paste.
+    // Never let that hold up the share menu.
+    if (settings.email) {
+      const copied = navigator.clipboard?.writeText(settings.email).catch(() => {});
+      await Promise.race([copied, new Promise(done => setTimeout(done, 400))]);
+    }
     try {
       await navigator.share({ files: [picture], title: picture.name.replace(/\.png$/, "") });
       setSent(true);
-      $("status").textContent = "Handed over to the app you picked. Tap Done to start a new report.";
+      setStatus("Handed over to the app you picked. Tap Done to start a new report.");
     } catch (e) {
       if (e.name === "AbortError") return; // backed out of the share menu
       $("save").hidden = false;
-      $("status").textContent = "That didn’t work. Tap Send to try again.";
+      setStatus("That didn’t work. Please try again.");
     }
     return;
   }
-  settings.email = $("sendTo").value.trim();
-  store("settings", settings);
   try {
     await navigator.clipboard.write([new ClipboardItem({ "image/png": picture })]);
   } catch {
-    $("status").textContent = "The picture couldn’t be copied. Use Save image, then attach it to an email.";
+    $("save").hidden = false;
+    setStatus("The picture couldn’t be copied. Use Save image, then attach it to an email.");
     return;
   }
   setSent(true);
   if (settings.email) {
-    $("status").textContent = "The report is copied and a new email should be opening. Click in the email and press Ctrl+V to put the report in. If no email opens, paste it into one yourself.";
+    setStatus("The report is copied and a new email should be opening. Click in the email and press Ctrl+V to put the report in. If no email opens, paste it into one yourself.");
     const subject = `Bus report - ${draft.name.trim()} - ${shortDate(draft.date)}`;
     const to = settings.email.split(",").map(a => encodeURIComponent(a.trim()).replace("%40", "@")).join(",");
     location.href = `mailto:${to}?subject=${encodeURIComponent(subject)}`;
   } else {
-    $("status").textContent = "The report is copied. Paste it into an email or message with Ctrl+V.";
+    setStatus("The report is copied. Paste it into an email or message with Ctrl+V.");
   }
-};
+}
 $("save").onclick = () => {
   rememberStudent();
   const a = document.createElement("a");

@@ -18,9 +18,18 @@ const RULES = [
   { title: "Be polite to other students and the bus driver", items: [
     "Rude, discourteous, annoying",
     "Follow other bus driver’s rules" ] },
+  { title: "Stay in your assigned seat and stay inside the windows", items: [
+    "Out of seat while bus is moving",
+    "Changing seats without permission",
+    "Standing in aisle",
+    "Climbing/standing/jumping on seats",
+    "Opening the window all the way",
+    "Yelling/hanging out of the window" ] },
 ];
 
 const REPORT_WIDTH = 751, REPORT_HEIGHT = 884, REPORT_SCALE = 2;
+const RULE_LINE = 15.2;
+const PAPER_RULE_LINES = 14; // the paper form had 4 rules, 14 lines in all; more than that pushes the rest down
 const COMMENT_LINE = 20, COMMENT_SIZE = 17.33;
 
 // "2026-12-02" -> "12-2-26"
@@ -61,7 +70,10 @@ function drawReport(canvas, report) {
   font(COMMENT_SIZE);
   const comments = wrapComments(ctx, report.comments, 694, 724);
   while (comments.length < 2) comments.push("");
-  const extra = (comments.length - 2) * COMMENT_LINE; // long comments push the rest down
+  const ruleLines = RULES.reduce((n, rule) => n + 1 + rule.items.length, 0);
+  const extraRules = Math.round((ruleLines - PAPER_RULE_LINES) * RULE_LINE);
+  const extraComments = (comments.length - 2) * COMMENT_LINE; // long comments push the rest down too
+  const extra = extraRules + extraComments;
 
   canvas.width = REPORT_WIDTH * REPORT_SCALE;
   canvas.height = (REPORT_HEIGHT + extra) * REPORT_SCALE;
@@ -130,15 +142,16 @@ function drawReport(canvas, report) {
     text(`${r + 1}.`, 13, y, 13.33, { bold: true });
     text(rule.title, 42, y, 13.33, { bold: true });
     rule.items.forEach((item, i) => {
-      y += 15.2;
+      y += RULE_LINE;
       circle(72, y - 4, report.rules.includes(`${r}.${i}`));
       text(item, 80, y, 13.33);
     });
     grid(Math.round(y + 3.5));
-    y += 15.2;
+    y += RULE_LINE;
   });
 
   // Comments
+  ctx.translate(0, extraRules);
   grid(467, 484);
   text("Driver’s Comments:", 13, 480, 14.67, { bold: true, max: 200 });
   comments.forEach((str, i) => {
@@ -149,7 +162,7 @@ function drawReport(canvas, report) {
   });
 
   // Everything below the comments
-  ctx.translate(0, extra);
+  ctx.translate(0, extraComments);
   grid(545, 560, 646, 666, 683, 703, 723, 742, 761, 779, 798, 817, 835, 855, 876);
   gridV(401, 545, 646);
   gridV(316, 723, 835);
