@@ -20,8 +20,9 @@
   h2 { font-size: 17px; margin: 24px 0 8px; }
   h3 { font-size: 15px; margin: 14px 0 6px; }
   label { display: block; font-weight: 600; font-size: 15px; margin-top: 14px; }
-  input, textarea { display: block; width: 100%; margin-top: 4px; padding: 11px; font: inherit; font-size: 17px;
+  input, select, textarea { display: block; width: 100%; margin-top: 4px; padding: 11px; font: inherit; font-size: 17px;
     font-weight: 400; color: inherit; background: #fff; border: 1px solid #999; border-radius: 8px; }
+  select { height: 48px; }
   textarea { min-height: 130px; resize: vertical; }
   .row { display: flex; gap: 12px; }
   .row > * { flex: 1; min-width: 0; }
@@ -33,6 +34,10 @@
   header button { padding: 6px 12px; min-height: 40px; background: transparent; border-color: var(--ink); }
   :focus-visible { outline: 3px solid #2368c4; outline-offset: 1px; }
   .wide { width: 100%; margin-top: 22px; }
+  .big { font-size: 22px; }
+  .button { display: block; padding: 18px; border-radius: 8px; background: var(--ink); color: #fff; font-size: 22px;
+    font-weight: 600; text-align: center; text-decoration: none; }
+  #address { overflow-wrap: anywhere; }
   .note { color: var(--muted); font-size: 15px; margin: 6px 0 0; }
 
   /* Circles to tap */
@@ -73,10 +78,9 @@
       <div id="matches" hidden></div>
     </div>
     <div class="row">
-      <label>School <input id="school" list="schools" autocapitalize="words"></label>
+      <label>School <select id="school"></select></label>
       <label class="narrow">Grade <input id="grade"></label>
     </div>
-    <datalist id="schools"></datalist>
     <div class="row">
       <label>Date <input id="date" type="date" required></label>
       <label>Route <input id="route"></label>
@@ -91,6 +95,12 @@
     <button class="main wide">Send…</button>
     <p class="note">You’ll see the finished report before it goes anywhere.</p>
   </form>
+
+  <section id="browser" hidden>
+    <p class="big">This app needs to be opened in <b>Chrome</b> so it can send your reports.</p>
+    <a id="openChrome" class="button">Open in Chrome</a>
+    <p class="note">If nothing happens, open Chrome yourself and go to:<br><b id="address"></b></p>
+  </section>
 
   <section id="preview" hidden>
     <label id="sendToRow">Send to
@@ -112,7 +122,7 @@
     <form id="studentForm" autocomplete="off" hidden>
       <label>Name <input id="sName" required autocapitalize="words" spellcheck="false"></label>
       <div class="row">
-        <label>School <input id="sSchool" list="schools" autocapitalize="words"></label>
+        <label>School <select id="sSchool"></select></label>
         <label class="narrow">Grade <input id="sGrade"></label>
       </div>
       <div class="actions" style="margin-top:14px">

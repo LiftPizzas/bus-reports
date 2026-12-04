@@ -20,26 +20,59 @@ const untouched = () => !draft.name && !draft.school && !draft.grade && !draft.c
 const saveDraft = () => store("draft", untouched() ? null : draft);
 
 // ---------- Screens ----------
-const SCREENS = { form: "Bus Report", preview: "Check the report", students: "Students", settings: "Settings" };
+const SCREENS = { browser: "Bus Report", form: "Bus Report", preview: "Check the report", students: "Students", settings: "Settings" };
 const go = screen => { location.hash = screen; };
 
 function showScreen() {
   let screen = location.hash.slice(1);
-  if (!SCREENS[screen]) screen = "form";
+  if (!SCREENS[screen] || screen === "browser") screen = "form";
   if (!settings.driver) screen = "settings";
   if (screen === "preview" && !(draft.name.trim() && draft.date)) screen = "form";
+  if (needsChrome()) screen = "browser";
   for (const id in SCREENS) $(id).hidden = id !== screen;
   $("heading").textContent = SCREENS[screen];
   $("toStudents").hidden = $("toSettings").hidden = screen !== "form";
-  $("toForm").hidden = screen === "form" || screen === "preview" || !settings.driver;
-  fillSchools();
-  ({ form: fillForm, preview: makePreview, students: fillStudents, settings: fillSettings })[screen]();
+  $("toForm").hidden = screen === "form" || screen === "preview" || screen === "browser" || !settings.driver;
+  ({ browser: fillBrowser, form: fillForm, preview: makePreview, students: fillStudents, settings: fillSettings })[screen]();
   scrollTo(0, 0);
 }
 addEventListener("hashchange", showScreen);
 $("toStudents").onclick = () => go("students");
 $("toSettings").onclick = () => go("settings");
 $("toForm").onclick = () => go("form");
+
+// ---------- Phone or computer ----------
+const isAndroid = () => /Android/i.test(navigator.userAgent);
+const isPhone = () => isAndroid() || /iPhone|iPad/i.test(navigator.userAgent) || matchMedia("(pointer: coarse)").matches;
+const canSharePicture = () => !!navigator.canShare?.({ files: [new File(["x"], "test.png", { type: "image/png" })] });
+const usesShareMenu = () => isPhone() && canSharePicture();
+
+// Some Android browsers can't share pictures. Say so before anything is typed in.
+// The link to Chrome adds "?chrome", so this can't go round in circles.
+const needsChrome = () => isAndroid() && !canSharePicture() && location.search !== "?chrome";
+
+function fillBrowser() {
+  const page = location.host + location.pathname;
+  $("openChrome").href = `intent://${page}?chrome#Intent;scheme=https;package=com.android.chrome;end`;
+  $("address").textContent = page;
+}
+
+// ---------- School pick lists ----------
+// The choices are every school used by a student in the list, plus the one picked now.
+const ADD_SCHOOL = "+";
+
+function setSchool(id, value) {
+  const names = [...new Set([...students.map(s => s.school), draft.school, value].filter(Boolean))].sort();
+  $(id).replaceChildren(new Option("Pick a school", ""), ...names.map(n => new Option(n)), new Option("Add another school…", ADD_SCHOOL));
+  $(id).value = $(id).picked = value;
+}
+// Must be set up before the report form's own "input" handlers, so they see the new school's name.
+["school", "sSchool"].forEach(id => $(id).addEventListener("input", () => {
+  if ($(id).value !== ADD_SCHOOL) { $(id).picked = $(id).value; return; }
+  const typed = (prompt("Name of the school:") || "").trim();
+  const known = [...$(id).options].find(o => o.value && same(o.value, typed));
+  setSchool(id, known ? known.value : typed || $(id).picked);
+}));
 
 // ---------- Report form ----------
 const FIELDS = ["name", "school", "grade", "date", "route", "comments"];
@@ -72,6 +105,7 @@ RULES.forEach((rule, r) => {
 
 function fillForm() {
   if (untouched()) draft = newDraft();
+  setSchool("school", draft.school);
   FIELDS.forEach(f => { $(f).value = draft[f]; });
   refreshTicks();
   $("matches").hidden = true;
@@ -101,7 +135,8 @@ const details = s => [s.school, s.grade && "Grade " + s.grade].filter(Boolean).j
 function setStudent(s) {
   draft.studentId = s ? s.id : null;
   if (s) draft.name = $("name").value = s.name;
-  draft.school = $("school").value = s ? s.school : "";
+  draft.school = s ? s.school : "";
+  setSchool("school", draft.school);
   draft.grade = $("grade").value = s ? s.grade : "";
   saveDraft();
 }
@@ -145,10 +180,6 @@ $("picker").addEventListener("focusout", e => {
   if (!draft.studentId && exact.length === 1 && !draft.school && !draft.grade) setStudent(exact[0]);
 });
 
-function fillSchools() {
-  const names = [...new Set(students.map(s => s.school).filter(Boolean))].sort();
-  $("schools").replaceChildren(...names.map(n => new Option(n)));
-}
 // Adds the report's student to the list, or updates the school and grade if they were changed.
 function rememberStudent() {
   const info = { name: draft.name.trim(), school: draft.school.trim(), grade: draft.grade.trim() };
@@ -177,7 +208,7 @@ function makePreview() {
   setSent(false);
   $("status").textContent = "";
   $("sendTo").value = settings.email;
-  $("sendToRow").hidden = usesShareMenu(); // the phone's share menu asks who to send to
+  $("sendToRow").hidden = $("save").hidden = usesShareMenu(); // the phone's share menu does both jobs
   $("send").disabled = $("save").disabled = true;
   canvas.toBlob(blob => {
     const who = draft.name.trim().replace(/[\\/:*?"<>|]/g, "");
@@ -192,9 +223,6 @@ function setSent(value) {
   $("cancel").textContent = sent ? "Done" : "Cancel";
 }
 
-const usesShareMenu = () => matchMedia("(pointer: coarse)").matches &&
-  !!navigator.canShare?.({ files: [new File([""], "test.png", { type: "image/png" })] });
-
 $("send").onclick = async () => {
   const phone = usesShareMenu();
   if (!phone && !$("sendTo").reportValidity()) return;
@@ -205,7 +233,9 @@ $("send").onclick = async () => {
       setSent(true);
       $("status").textContent = "Handed over to the app you picked. Tap Done to start a new report.";
     } catch (e) {
-      if (e.name !== "AbortError") $("status").textContent = "This phone couldn’t share the picture. Use Save image, then attach it to a message.";
+      if (e.name === "AbortError") return; // backed out of the share menu
+      $("save").hidden = false;
+      $("status").textContent = "That didn’t work. Tap Send to try again.";
     }
     return;
   }
@@ -253,7 +283,7 @@ function fillStudents() {
 function editStudent(s) {
   editing = s;
   $("sName").value = s ? s.name : "";
-  $("sSchool").value = s ? s.school : "";
+  setSchool("sSchool", s ? s.school : "");
   $("sGrade").value = s ? s.grade : "";
   $("sRemove").hidden = !s;
   $("studentForm").hidden = false;
@@ -263,7 +293,6 @@ function editStudent(s) {
 }
 function studentsChanged() {
   store("students", students);
-  fillSchools();
   fillStudents();
 }
 $("addStudent").onclick = () => editStudent(null);
