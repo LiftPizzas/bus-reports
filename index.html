@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f5b800">
+<title>Bus Report</title>
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root { color-scheme: light; --yellow: #f5b800; --ink: #1c1c1c; --muted: #666; --edge: #cfcfcf; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f3f2ee; color: var(--ink); font: 17px/1.35 system-ui, sans-serif; }
+  [hidden] { display: none !important; }
+  header { position: sticky; top: 0; z-index: 2; background: var(--yellow); border-bottom: 3px solid var(--ink); }
+  header div { max-width: 640px; margin: auto; padding: 8px 14px; display: flex; gap: 8px; align-items: center; }
+  h1 { font-size: 20px; margin: 0; flex: 1; }
+  main { max-width: 640px; margin: auto; padding: 14px 14px 40px; }
+  main:has(#preview:not([hidden])) { max-width: 780px; }
+  h2 { font-size: 17px; margin: 24px 0 8px; }
+  h3 { font-size: 15px; margin: 14px 0 6px; }
+  label { display: block; font-weight: 600; font-size: 15px; margin-top: 14px; }
+  input, textarea { display: block; width: 100%; margin-top: 4px; padding: 11px; font: inherit; font-size: 17px;
+    font-weight: 400; color: inherit; background: #fff; border: 1px solid #999; border-radius: 8px; }
+  textarea { min-height: 130px; resize: vertical; }
+  .row { display: flex; gap: 12px; }
+  .row > * { flex: 1; min-width: 0; }
+  .row > .narrow { flex: 0 0 90px; }
+  button { font: inherit; font-weight: 600; color: inherit; background: #fff; border: 1px solid #888; border-radius: 8px;
+    padding: 11px 16px; min-height: 46px; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  button.main { background: var(--ink); color: #fff; border-color: var(--ink); }
+  header button { padding: 6px 12px; min-height: 40px; background: transparent; border-color: var(--ink); }
+  :focus-visible { outline: 3px solid #2368c4; outline-offset: 1px; }
+  .wide { width: 100%; margin-top: 22px; }
+  .note { color: var(--muted); font-size: 15px; margin: 6px 0 0; }
+
+  /* Circles to tap */
+  .tick { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; font-weight: 400;
+    border-color: var(--edge); margin-top: 6px; }
+  .tick::before { content: ""; flex: none; width: 20px; height: 20px; border: 2px solid var(--ink); border-radius: 50%; }
+  .tick[aria-pressed=true] { background: #fff3c9; border-color: var(--ink); font-weight: 600; }
+  .tick[aria-pressed=true]::before { background: var(--ink); }
+
+  /* Student list under the name box */
+  #picker { position: relative; }
+  #matches { position: absolute; z-index: 1; left: 0; right: 0; top: 100%; max-height: 290px; overflow: auto;
+    background: #fff; border: 1px solid #888; border-radius: 8px; box-shadow: 0 6px 18px #0004; }
+  #matches button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #e5e5e5; border-radius: 0; }
+  small { display: block; font-weight: 400; color: var(--muted); font-size: 14px; }
+
+  #preview img { display: block; width: 100%; border: 1px solid var(--edge); background: #fff; min-height: 200px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .actions button { flex: 1 1 130px; }
+  #status:not(:empty) { background: #fff3c9; border: 1px solid var(--ink); border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; }
+  #studentList button { display: block; width: 100%; text-align: left; margin-top: 6px; border-color: var(--edge); }
+</style>
+</head>
+<body>
+<header><div>
+  <h1 id="heading">Bus Report</h1>
+  <button id="toStudents">Students</button>
+  <button id="toSettings">Settings</button>
+  <button id="toForm">Back</button>
+</div></header>
+
+<main>
+  <form id="form" autocomplete="off">
+    <div id="picker">
+      <label>Student
+        <input id="name" required placeholder="Pick from the list or type a new name" autocapitalize="words" spellcheck="false">
+      </label>
+      <div id="matches" hidden></div>
+    </div>
+    <div class="row">
+      <label>School <input id="school" list="schools" autocapitalize="words"></label>
+      <label class="narrow">Grade <input id="grade"></label>
+    </div>
+    <datalist id="schools"></datalist>
+    <div class="row">
+      <label>Date <input id="date" type="date" required></label>
+      <label>Route <input id="route"></label>
+    </div>
+
+    <h2>Offense</h2>
+    <div id="offenses"></div>
+    <h2>Rules broken</h2>
+    <div id="rules"></div>
+
+    <label>Driver’s comments <textarea id="comments" placeholder="What happened?"></textarea></label>
+    <button class="main wide">Send…</button>
+    <p class="note">You’ll see the finished report before it goes anywhere.</p>
+  </form>
+
+  <section id="preview" hidden>
+    <label id="sendToRow">Send to
+      <input id="sendTo" type="email" multiple placeholder="Email address (remembered for next time)">
+    </label>
+    <div class="actions">
+      <button id="send" class="main">Send</button>
+      <button id="edit">Edit</button>
+      <button id="save">Save image</button>
+      <button id="cancel">Cancel</button>
+    </div>
+    <p id="status" role="status"></p>
+    <img id="image" alt="The finished bus conduct report">
+  </section>
+
+  <section id="students" hidden>
+    <p class="note">New students are added here when you send a report. Tap one to change or remove it.</p>
+    <button id="addStudent" class="wide">Add a student</button>
+    <form id="studentForm" autocomplete="off" hidden>
+      <label>Name <input id="sName" required autocapitalize="words" spellcheck="false"></label>
+      <div class="row">
+        <label>School <input id="sSchool" list="schools" autocapitalize="words"></label>
+        <label class="narrow">Grade <input id="sGrade"></label>
+      </div>
+      <div class="actions" style="margin-top:14px">
+        <button class="main">Save</button>
+        <button type="button" id="sCancel">Cancel</button>
+        <button type="button" id="sRemove">Remove</button>
+      </div>
+    </form>
+    <div id="studentList"></div>
+  </section>
+
+  <form id="settings" hidden>
+    <label>Driver name <input id="setDriver" required autocapitalize="words"></label>
+    <label>Your usual route <input id="setRoute" placeholder="Number and school"></label>
+    <button class="main wide">Save</button>
+  </form>
+</main>
+
+<script src="report.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
